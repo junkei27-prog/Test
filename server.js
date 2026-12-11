@@ -50,7 +50,7 @@ app.post(
     try {
       const info = await ytdlp.analyze(url);
       return res.json({
-        source: 'yt-dlp',
+        source: info.limited ? 'oembed' : 'yt-dlp',
         platform: info.platform,
         type: info.type,
         badge: info.badge,
@@ -66,6 +66,8 @@ app.post(
         webpageUrl: info.webpageUrl || url,
         hasVideo: info.hasVideo,
         hasScript: info.hasAutoSubs || info.hasSubs,
+        limited: Boolean(info.limited),
+        notice: info.notice || null,
       });
     } catch (err) {
       if (platform === 'instagram' && gallerydl.isAvailable()) {
@@ -173,6 +175,10 @@ app.get(
     const { url } = req.query;
     if (!url) return res.status(400).json({ error: '링크가 필요합니다.' });
     const result = await ytdlp.extractScript(String(url));
+    if (result && result.limited) {
+      // Blocked by the platform's bot check: return the notice + metadata instead of an error.
+      return res.json(result);
+    }
     if (!result || !result.text) {
       return res.status(404).json({ error: '이 영상에서는 자막/스크립트를 찾을 수 없습니다.' });
     }
@@ -203,6 +209,10 @@ app.get(
         return res.json({ text, frameBased: true });
       }
 
+      if (info.limited) {
+        return res.status(403).json({ error: info.notice });
+      }
+
       if (platform === 'instagram' && gallerydl.isAvailable()) {
         const files = await gallerydl.downloadImages(String(url), path.join(dir, 'imgs'));
         const text = await ocr.recognizeImages(files);
@@ -221,7 +231,7 @@ app.get(
 app.use((err, req, res, next) => {
   console.error(err);
   if (res.headersSent) return next(err);
-  res.status(500).json({ error: err.message || '알 수 없는 오류가 발생했습니다.' });
+  res.status(err.status || 500).json({ error: err.message || '알 수 없는 오류가 발생했습니다.' });
 });
 
 app.listen(PORT, () => {
