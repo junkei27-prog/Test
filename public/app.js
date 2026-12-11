@@ -65,7 +65,9 @@
     btnDownloadVideo.hidden = !info.hasVideo;
     btnDownloadImages.hidden = info.type !== 'image_carousel';
     btnScript.disabled = !info.hasVideo;
-    btnScript.title = info.hasVideo ? '' : '영상 콘텐츠에서만 지원됩니다.';
+    btnScript.title = info.limited
+      ? '플랫폼 로그인 확인 때문에 지금은 사용할 수 없습니다. (README의 쿠키 파일 설정 참고)'
+      : info.hasVideo ? '' : '영상 콘텐츠에서만 지원됩니다.';
 
     extractPanel.hidden = true;
     resultCard.hidden = false;
@@ -85,7 +87,7 @@
       if (!res.ok) throw new Error(data.error || '분석에 실패했습니다.');
       currentUrl = url;
       render(data);
-      setStatus('');
+      setStatus(data.limited ? `ℹ ${data.notice}` : '');
     } catch (err) {
       setStatus(err.message, true);
     } finally {
@@ -107,7 +109,14 @@
 
   btnDownloadVideo.addEventListener('click', () => triggerDownload('/api/download'));
   btnDownloadImages.addEventListener('click', () => triggerDownload('/api/images'));
-  btnThumbnail.addEventListener('click', () => triggerDownload('/api/thumbnail'));
+  btnThumbnail.addEventListener('click', () => {
+    // In metadata-only mode yt-dlp is blocked, so open the public thumbnail image directly.
+    if (currentInfo && currentInfo.limited && currentInfo.thumbnail) {
+      window.open(currentInfo.thumbnail, '_blank', 'noopener');
+      return;
+    }
+    triggerDownload('/api/thumbnail');
+  });
 
   function openExtractPanel(title) {
     extractPanel.hidden = false;
@@ -122,6 +131,15 @@
       const res = await fetch(`${endpoint}?url=${encodeURIComponent(currentUrl)}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '추출에 실패했습니다.');
+      if (data.limited) {
+        const meta = data.metadata || {};
+        const lines = [`ℹ ${data.notice}`, ''];
+        if (meta.title) lines.push(`제목: ${meta.title}`);
+        if (meta.uploader) lines.push(`채널: ${meta.uploader}`);
+        if (meta.webpageUrl) lines.push(`링크: ${meta.webpageUrl}`);
+        extractBody.textContent = lines.join('\n');
+        return;
+      }
       extractBody.textContent = data.text || '(추출된 텍스트가 없습니다.)';
     } catch (err) {
       extractBody.textContent = `⚠ ${err.message}`;
